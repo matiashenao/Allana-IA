@@ -388,9 +388,8 @@ def debate():
 # =========================
 """
 def generar_audio(texto, filename):
-    """
-    Genera un archivo de audio usando ElevenLabs a partir de un texto.
-    """
+#Genera un archivo de audio usando ElevenLabs a partir de un texto.
+
     try:
         # Genera el audio con la voz por defecto
         audio = generate(
