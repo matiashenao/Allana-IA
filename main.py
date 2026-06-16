@@ -386,6 +386,7 @@ def debate():
 # =========================
 # 🔹 GENERAR AUDIO (ELEVENLABS)
 # =========================
+"""
 def generar_audio(texto, filename):
     """
     Genera un archivo de audio usando ElevenLabs a partir de un texto.
@@ -402,7 +403,7 @@ def generar_audio(texto, filename):
         print(f"✅ Audio generado en {filename}")
     except Exception as e:
         print(f"❌ Error al generar audio: {e}")
-
+"""
 
 #Asistente de voz Allana:
 @app.route("/allana", methods=["POST"])
