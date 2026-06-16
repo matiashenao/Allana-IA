@@ -7,7 +7,7 @@ import requests #requests es la librería que nos permite hacer peticiones HTTP 
 import os #os es la librería que nos permite interactuar con el sistema operativo, en este caso para obtener la variable de entorno de la API key
 import random
 from groq import Groq # La librería de la IA Groq
-import elevenlabs
+#import elevenlabs
 #from elevenlabs import generate, save
 from dotenv import load_dotenv
 
@@ -24,7 +24,7 @@ def cargar_txt(path):
         return ""
 
 api_key_groq = os.getenv("GROQ_API_KEY")
-elevenlabs.set_api_key(os.getenv("ELEVENLABS_API_KEY"))
+#elevenlabs.set_api_key(os.getenv("ELEVENLABS_API_KEY"))
 client_groq = Groq(api_key=api_key_groq)
 
 
