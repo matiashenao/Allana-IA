@@ -10,7 +10,7 @@ __pycache__/
 .env
 
 # Archivos personales
-*.txt
+#*.txt
 chat.txt
 #chat_con_manuela.txt
 #chat_con_manuela_limpio.txt
