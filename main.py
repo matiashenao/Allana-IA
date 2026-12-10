@@ -10,7 +10,7 @@ from groq import Groq # La librería de la IA Groq
 #import elevenlabs
 #from elevenlabs import generate, save
 from dotenv import load_dotenv
-from openai import OpenAI 
+
 
 load_dotenv() # Carga las variables de entorno desde el archivo .env
 app = Flask(__name__)
@@ -26,13 +26,15 @@ def cargar_txt(path):
 
 api_key_groq = os.getenv("GROQ_API_KEY")
 #elevenlabs.set_api_key(os.getenv("ELEVENLABS_API_KEY"))
-client_groq = Groq(api_key=api_key_groq)
+client_groq = Groq(api_key=api_key_groq) if api_key_groq else None
 
+"""
 # Cliente de OpenRouter
 client_or = OpenAI(
     base_url="https://openrouter.ai/api/v1",
     api_key=os.getenv("OPENROUTER_API_KEY"),
 )
+"""
 
 texto_manuela = cargar_txt(
     os.path.join(BASE_DIR, "entrenamientos/chat_manuela_limpio.txt")
@@ -129,7 +131,7 @@ def preguntar_ollama(prompt):
     except Exception as e:
         print("Error en Ollama:", e)
         raise e # Esto hace que preguntar_hibrido salte a preguntar_api (Groq)
-"""
+
 def preguntar_api(prompt):
     print("🚀 Usando Groq (Llama 3) para respuesta compleja...")
     try:
@@ -138,14 +140,14 @@ def preguntar_api(prompt):
                 "role": "user",
                 "content": prompt,
             }],
-            model="llama-3.1-8b-instant", # Un modelo increíblemente potente, llama-3.3-70b-versatile (llama3-70b-8192), mixtral-8x7b-32768, antes usaba "llama-3.1-8b-instant" que es más rápido y económico, pero menos potente.
+            model="openai/gpt-oss-120b", # Un modelo increíblemente potente, llama-3.3-70b-versatile (llama3-70b-8192), mixtral-8x7b-32768, antes usaba "llama-3.1-8b-instant" que es más rápido y económico, pero menos potente.
         )
         return chat_completion.choices[0].message.content
     except Exception as e:
         print(f"\n❌ Error en Groq: {e}")
-        return "⚠️ Hubo un fallo en la conexión con el cerebro en la nube."
-"""
+        return f"⚠️ Fallo en Groq: {str(e)}"
 
+"""
 def preguntar_api(prompt):
     try:
         chat_completion = client_or.chat.completions.create(
@@ -159,13 +161,15 @@ def preguntar_api(prompt):
         return chat_completion.choices[0].message.content
     except Exception as e:
         print(f"\n❌ Error en OpenRouter: {e}")
-        return "⚠️ Hubo un fallo en la conexión con el cerebro en la nube."
-
+        return f"⚠️ Fallo en OpenRouter: {str(e)}"
+"""
+        
 def procesar_prompt(prompt, modo, extra=None):
     if modo == "normal":
         return prompt
     elif modo == "debate":
-        return construir_prompt_debate(entrenamiento_debate) + prompt
+        entrenamiento_debate = cargar_txt(os.path.join(BASE_DIR, "entrenamientos/debate.txt"))
+        return construir_prompt_debate(entrenamiento_debate, "", prompt)
     elif modo == "persona":
         texto, nombre = extra
         return construir_prompt_persona(texto, nombre) + prompt
@@ -434,39 +438,17 @@ def allana():
     global memory
     data = request.json
     mensaje = data.get("message", "")
-
-    # Guardamos mensaje del usuario
     memory["allana"].append(f"Usuario: {mensaje}")
-
-    # Historial reciente de Allana
     historial = "\n".join(memory["allana"])
 
-    try:
-        prompt = construir_prompt_allana(historial, mensaje)
+    prompt = construir_prompt_allana(historial, mensaje)
+    respuesta = preguntar_api(prompt)
+    memory["allana"].append(f"Allana: {respuesta}")
 
-        respuesta = preguntar_api(prompt)
-        memory["allana"].append(f"Allana: {respuesta}")
-
-        # Guarda el audio en static/audio/
-        if not os.path.exists("static/audio"):
-            os.makedirs("static/audio")
-
-        filename = "allana_audio.mp3"
-        filepath = os.path.join("static/audio", filename)
-        generar_audio(respuesta, filepath)
-
-        return jsonify({
-            "response": respuesta,
-            "audio_url": "/static/audio/" + filename
-        })
-
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({
-            "response": f"⚠️ Ups! Ocurrió un error: {str(e)}",
-            "audio_url": None
-        })
+    return jsonify({
+        "response": respuesta,
+        "audio_url": None
+    })
 
 #Chat de asistente de programación:
 @app.route("/code", methods=["POST"])
