@@ -10,6 +10,7 @@ from groq import Groq # La librería de la IA Groq
 #import elevenlabs
 #from elevenlabs import generate, save
 from dotenv import load_dotenv
+from openai import OpenAI 
 
 load_dotenv() # Carga las variables de entorno desde el archivo .env
 app = Flask(__name__)
@@ -27,10 +28,15 @@ api_key_groq = os.getenv("GROQ_API_KEY")
 #elevenlabs.set_api_key(os.getenv("ELEVENLABS_API_KEY"))
 client_groq = Groq(api_key=api_key_groq)
 
+# Cliente de OpenRouter
+client_or = OpenAI(
+    base_url="https://openrouter.ai/api/v1",
+    api_key=os.getenv("OPENROUTER_API_KEY"),
+)
 
 texto_manuela = cargar_txt(
     os.path.join(BASE_DIR, "entrenamientos/chat_manuela_limpio.txt")
-)[:10000] #para que no sature el prompt
+)[:1500] #para que no sature el prompt
 
 #Memorias de las conversacione IA´s:
 memory = {
@@ -107,18 +113,23 @@ def es_complejo(texto):
 
 #Función para hablar con Ollama, el interprete de IAS que tenemos instalado en nuestra máquina, esta función hace una petición POST a la API de Ollama para generar una respuesta a partir de un prompt que le enviamos, y devuelve la respuesta en formato JSON.
 def preguntar_ollama(prompt):
-    response = requests.post(
-        "http://localhost:11434/api/generate",
-        json={
-            "model": "qwen", #qwen, llama3, Gemma:2b, Mistral:7b)
-            "prompt": prompt,
-            "stream": False
-        }
-    )
-    data = response.json()
-    print("DEBUG OLLAMA", data)
-    return data.get("response", "⚠️ Ups! No hubo respuesta válida")
-
+    try:
+        response = requests.post(
+            "http://localhost:11434/api/generate",
+            json={
+                "model": "qwen2.5-coder:7b", # Asegúrate de que coincida con 'ollama list'
+                "prompt": prompt,
+                "stream": False
+            },
+            timeout=1.5
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data.get("response", "⚠️ Ups! No hubo respuesta válida")
+    except Exception as e:
+        print("Error en Ollama:", e)
+        raise e # Esto hace que preguntar_hibrido salte a preguntar_api (Groq)
+"""
 def preguntar_api(prompt):
     print("🚀 Usando Groq (Llama 3) para respuesta compleja...")
     try:
@@ -127,11 +138,27 @@ def preguntar_api(prompt):
                 "role": "user",
                 "content": prompt,
             }],
-            model="llama-3.1-8b-instant", # Un modelo increíblemente potente, llama-3.3-70b-versatile, mixtral-8x7b-32768
+            model="llama-3.1-8b-instant", # Un modelo increíblemente potente, llama-3.3-70b-versatile (llama3-70b-8192), mixtral-8x7b-32768, antes usaba "llama-3.1-8b-instant" que es más rápido y económico, pero menos potente.
         )
         return chat_completion.choices[0].message.content
     except Exception as e:
         print(f"\n❌ Error en Groq: {e}")
+        return "⚠️ Hubo un fallo en la conexión con el cerebro en la nube."
+"""
+
+def preguntar_api(prompt):
+    try:
+        chat_completion = client_or.chat.completions.create(
+            # Llama 3.1 8B Instruct en OpenRouter:
+            model="deepseek/deepseek-chat",
+            messages=[{
+                "role": "user",
+                "content": prompt,
+            }],
+        )
+        return chat_completion.choices[0].message.content
+    except Exception as e:
+        print(f"\n❌ Error en OpenRouter: {e}")
         return "⚠️ Hubo un fallo en la conexión con el cerebro en la nube."
 
 def procesar_prompt(prompt, modo, extra=None):
@@ -144,15 +171,19 @@ def procesar_prompt(prompt, modo, extra=None):
         return construir_prompt_persona(texto, nombre) + prompt
     
 def preguntar_hibrido(user_message, prompt):
-    try:
-        if es_complejo(user_message):
-            return preguntar_api(prompt) #GPT/Gemini
-        else:
-            return preguntar_ollama(prompt) #Local (qwen, llama3, mistral)
+    # Si estamos en Vercel, ir directo a Groq sin intentar Ollama
+    if os.getenv("VERCEL"):
+        return preguntar_api(prompt), "API (Groq - Vercel)"
 
+    if es_complejo(user_message):
+        return preguntar_api(prompt), "API (Groq - Complejo)"
+    
+    try:
+        respuesta = preguntar_ollama(prompt)
+        return respuesta, "LOCAL (Ollama)"
     except Exception as e:
-        print(f"⚠️ Error en preguntar_hibrido por falla en Ollama: {e}")
-        return preguntar_api(prompt)
+        print(f"⚠️ Ollama no disponible, cambiando a Groq: {e}")
+        return preguntar_api(prompt), "API (Groq - Respaldo)"
 
 # =========================
 # 🔹 PROMPTS
@@ -176,6 +207,7 @@ IMPORTANTE:
 - Aprende únicamente del estilo de {nombre}
 - No seas postisa en tus respuestas, no hables de mas
 - No uses apodos tiernos en todos los mensajes, solo cuando sientas que es apropiado como en saludos
+- No uses emojis en todos los mensajes, solo cuando sientas que es apropiado como en saludos
 EJEMPLOS REALES:
 {texto_entrenamiento}
 
@@ -184,7 +216,7 @@ REGLAS:
 - Usa sus expresiones típicas
 - Mantén su personalidad
 - Mantén su tono emocional
--Evita a toda costa pelear o poner problema
+- Evita a toda costa pelear o poner problema
 - No describas lo que haces
 - NO digas que eres una IA
 
@@ -276,26 +308,24 @@ def index():
     return render_template("index.html",  username=username)
 
 #Chat ia/Nova
-@app.route("/chat", methods=["POST"]) #El método POST se utiliza para enviar datos al servidor, en este caso el mensaje del usuario, y recibir una respuesta.
+@app.route("/chat", methods=["POST"])
 def chat():
     global memory
 
     user_message = request.json["message"]
-
     memory["ia"].append(f"Usuario: {user_message}")
 
     archivo_contexto = "\n".join(memory.get("archivo", []))
-
     historial = "\n".join(memory["ia"])
 
     prompt = f"""
     Eres NOVA, un asistente inteligente, claro y amigable.
 
     Reglas IMPORTANTES:
-    - Responde SIEMPRE en español
-    - Nunca cambies de idioma
-    - Mantén coherencia con el usuario
-    - Si el usuario da información (como su nombre), recuérdala
+- Responde SIEMPRE en español
+- Nunca cambies de idioma
+- Mantén coherencia con el usuario
+- Si el usuario da información (como su nombre), recuérdala
     Historial archivos del usuario:
     {archivo_contexto}
     Historial de la conversación:
@@ -303,19 +333,13 @@ def chat():
     Usuario: {user_message}
     NOVA:
     """
-    respuesta = preguntar_hibrido(user_message, prompt)
+    respuesta, motor_usado = preguntar_hibrido(user_message, prompt)
 
     memory["ia"].append(f"NOVA: {respuesta}")
 
-    if es_complejo(user_message):
-        print("""
-              --------------
-                USANDO API
-              --------------""")
-    else:
-        print("""
+    print(f"""
               ----------------
-                USANDO LOCAL
+                USANDO {motor_usado}
               ----------------""")
 
     return jsonify({"response": respuesta})
